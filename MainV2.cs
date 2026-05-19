@@ -1097,6 +1097,13 @@ namespace MissionPlanner
             if (Program.Logo2 != null)
                 MenuArduPilot.Image = Program.Logo2;
 
+            var wwkjHeaderLogo = Properties.Resources.ResourceManager.GetObject("wwkj_missionplanner_header") as Bitmap;
+            if (wwkjHeaderLogo != null)
+            {
+                MenuWWKJ.Image = wwkjHeaderLogo;
+                MenuWWKJ.Width = wwkjHeaderLogo.Width;
+            }
+
             Application.DoEvents();
 
             Comports.Add(comPort);
@@ -4378,7 +4385,7 @@ namespace MissionPlanner
         {
             this.SuspendLayout();
             panel1.Location = new Point(0, 0);
-            panel1.Width = menu.Width;
+            panel1.Width = ClientSize.Width;
             panel1.BringToFront();
             panel1.Visible = true;
             this.ResumeLayout();
@@ -4684,6 +4691,22 @@ namespace MissionPlanner
             catch
             {
                 CustomMessageBox.Show("Failed to open url https://ardupilot.org");
+            }
+        }
+
+        private void MenuWWKJ_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "https://www.wwzhyun.cn/",
+                    UseShellExecute = true
+                });
+            }
+            catch
+            {
+                CustomMessageBox.Show("Failed to open url https://www.wwzhyun.cn/");
             }
         }
 

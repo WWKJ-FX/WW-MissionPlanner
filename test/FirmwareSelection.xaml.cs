@@ -59,6 +59,7 @@ namespace MissionPlanner.test
         }
 
         public DeviceInfo? DevInfo { get; set; } = null;
+        private readonly Dictionary<string, string> _firmwareResultUrls = new Dictionary<string, string>();
 
         private void OnSelectedIndexChanged(object sender, EventArgs e)
         {
@@ -86,12 +87,13 @@ namespace MissionPlanner.test
 
             if (platform.SelectedItem != null &&(string) platform.SelectedItem != "Ignore")
             {
-                FWList = FWList.Where(a => a.Platform == (string)platform.SelectedItem);
+                FWList = FWList.Where(a => String.Equals(a.Platform, (string)platform.SelectedItem,
+                    StringComparison.OrdinalIgnoreCase));
             }
 
             if (version.SelectedItem != null &&(string)  version.SelectedItem != "Ignore")
             {
-                FWList = FWList.Where(a => a.MavFirmwareVersion.ToString() == (string)version.SelectedItem);
+                FWList = FWList.Where(a => a.MavFirmwareVersion?.ToString() == (string)version.SelectedItem);
             }
 
             if (USBID.SelectedItem != null && (string) USBID.SelectedItem != "Ignore")
@@ -105,10 +107,16 @@ namespace MissionPlanner.test
             }
 
             Result.Items.Clear();
+            _firmwareResultUrls.Clear();
             if (FWList.Count() < 100)
             {
-                Result.Items.AddRange(
-                    FWList.Select(a => a.Url.AbsoluteUri));
+                foreach (var firmware in FWList)
+                {
+                    var label = FirmwareResultLabel(firmware);
+                    Result.Items.Add(label);
+                    _firmwareResultUrls[label] = firmware.Url.AbsoluteUri;
+                }
+
                 if (FWList.Count() == 1)
                     Result.SelectedIndex = 0;
             }
@@ -136,7 +144,8 @@ namespace MissionPlanner.test
 
             PopulatePicker(lblformat, format, FWList.Select(a => a.Format.ToString()).Distinct().OrderBy(a => a));
 
-            PopulatePicker(lblplatform, platform, FWList.Select(a => a.Platform.ToString()).Distinct().OrderBy(a => a));
+            PopulatePicker(lblplatform, platform, FWList.Select(a => a.Platform.ToString()).Distinct(),
+                PrioritizeWwkjValues);
 
             PopulatePicker(lblversion, version,
                 FWList.Select(a => a.MavFirmwareVersion.ToString()).Distinct().OrderBy(a => a));
@@ -153,7 +162,34 @@ namespace MissionPlanner.test
 
         public IEnumerable<APFirmware.FirmwareInfo> FWList { get; set; }
 
-        private void PopulatePicker(Label label, Picker picker, IEnumerable<string> list)
+        private string FirmwareResultLabel(APFirmware.FirmwareInfo firmware)
+        {
+            var label = firmware.DisplayName;
+            if (String.IsNullOrWhiteSpace(label))
+                return firmware.Url.AbsoluteUri;
+
+            if (_firmwareResultUrls.ContainsKey(label))
+                return $"{label} - {firmware.Url.AbsoluteUri}";
+
+            return label;
+        }
+
+        private IEnumerable<string> PrioritizeWwkjValues(IEnumerable<string> list)
+        {
+            return list.Where(a => !String.IsNullOrWhiteSpace(a))
+                .Distinct()
+                .OrderBy(a => IsWwkjValue(a) ? 0 : 1)
+                .ThenBy(a => a);
+        }
+
+        private bool IsWwkjValue(string value)
+        {
+            return value.IndexOf("WFG100", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   value.IndexOf("WWKJ", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void PopulatePicker(Label label, Picker picker, IEnumerable<string> list,
+            Func<IEnumerable<string>, IEnumerable<string>> sorter = null)
         {
             Console.WriteLine("PopulatePicker " + picker.Title + " " + picker.SelectedItem);
             try
@@ -166,7 +202,7 @@ namespace MissionPlanner.test
 
                 if (picker.SelectedItem == null)
                 {
-                    var pick = list.ToList();
+                    var pick = (sorter ?? (values => values.OrderBy(a => a)))(list).ToList();
                     pick.Add("Ignore");
                     try
                     {
@@ -205,7 +241,10 @@ namespace MissionPlanner.test
                 return;
             }
 
-            FinalResult = Result.SelectedItem.ToString();
+            var selectedItem = Result.SelectedItem.ToString();
+            FinalResult = _firmwareResultUrls.TryGetValue(selectedItem, out var firmwareUrl)
+                ? firmwareUrl
+                : selectedItem;
 
             CloseAction?.Invoke();
         }

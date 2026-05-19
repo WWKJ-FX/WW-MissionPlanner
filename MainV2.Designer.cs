@@ -52,6 +52,7 @@ namespace MissionPlanner
             this.MenuConnect = new System.Windows.Forms.ToolStripButton();
             this.toolStripConnectionControl = new MissionPlanner.Controls.ToolStripConnectionControl();
             this.MenuArduPilot = new System.Windows.Forms.ToolStripButton();
+            this.MenuWWKJ = new System.Windows.Forms.ToolStripLabel();
             this.menu = new MissionPlanner.Controls.MyButton();
             this.panel1 = new System.Windows.Forms.Panel();
             this.status1 = new MissionPlanner.Controls.Status();
@@ -75,7 +76,8 @@ namespace MissionPlanner
             this.MenuHelp,
             this.MenuConnect,
             this.toolStripConnectionControl,
-            this.MenuArduPilot});
+            this.MenuArduPilot,
+            this.MenuWWKJ});
             this.MainMenu.Name = "MainMenu";
             this.MainMenu.ShowItemToolTips = true;
             this.MainMenu.ItemClicked += new System.Windows.Forms.ToolStripItemClickedEventHandler(this.MainMenu_ItemClicked);
@@ -203,6 +205,21 @@ namespace MissionPlanner
             this.MenuArduPilot.Name = "MenuArduPilot";
             this.MenuArduPilot.Click += new System.EventHandler(this.MenuArduPilot_Click);
             // 
+            // MenuWWKJ
+            // 
+            this.MenuWWKJ.Alignment = System.Windows.Forms.ToolStripItemAlignment.Right;
+            this.MenuWWKJ.AutoSize = false;
+            this.MenuWWKJ.BackColor = System.Drawing.Color.Transparent;
+            this.MenuWWKJ.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Image;
+            this.MenuWWKJ.ForeColor = System.Drawing.Color.White;
+            this.MenuWWKJ.ImageScaling = System.Windows.Forms.ToolStripItemImageScaling.None;
+            this.MenuWWKJ.Margin = new System.Windows.Forms.Padding(0);
+            this.MenuWWKJ.Name = "MenuWWKJ";
+            this.MenuWWKJ.Size = new System.Drawing.Size(300, 40);
+            this.MenuWWKJ.Text = "WWKJ";
+            this.MenuWWKJ.ToolTipText = "物唯科技";
+            this.MenuWWKJ.Click += new System.EventHandler(this.MenuWWKJ_Click);
+            // 
             // menu
             // 
             resources.ApplyResources(this.menu, "menu");
@@ -263,6 +280,7 @@ namespace MissionPlanner
         private System.Windows.Forms.ToolStripMenuItem connectionListToolStripMenuItem;
         public System.Windows.Forms.ToolStripButton MenuHelp;
         public System.Windows.Forms.ToolStripButton MenuArduPilot;
+        public System.Windows.Forms.ToolStripLabel MenuWWKJ;
         public Controls.Status status1;
     }
 }

@@ -18,6 +18,15 @@ namespace MissionPlanner.ArduPilot
         private static readonly ILog log =
             LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
+        private const string WwkjArduPilotManifestUrl =
+            "https://wwkj-fx.github.io/wfg100-firmware-index/ap/manifest.json.gz";
+        private const string WwkjArduPilotManifestEnvironmentVariable = "WWKJ_ARDUPILOT_MANIFEST_URL";
+        private const string WwkjWfg100Platform = "WFG100";
+        private const string WwkjWfg100FirmwareUrl =
+            "https://wwkj-fx.github.io/wfg100-firmware-index/firmware/ArduCopter-WFG100-4.6.3.apj";
+        private const long WwkjWfg100BoardId = 2047;
+        private static readonly HashSet<string> AppendedManifestUrls =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         static APFirmware()
         {
@@ -71,6 +80,23 @@ namespace MissionPlanner.ArduPilot
 
             [JsonProperty("firmware-name", NullValueHandling = NullValueHandling.Ignore)]
             public string FirmwareName { get; set; }
+
+            [JsonProperty("brand_name", NullValueHandling = NullValueHandling.Ignore)]
+            public string BrandName { get; set; }
+
+            [JsonIgnore]
+            public string DisplayName
+            {
+                get
+                {
+                    var boardName = String.IsNullOrWhiteSpace(BrandName) ? Platform : BrandName;
+                    var version = String.IsNullOrWhiteSpace(MavFirmwareVersionStr)
+                        ? MavFirmwareVersion?.ToString()
+                        : MavFirmwareVersionStr;
+                    return String.Join(" ", new[] {boardName, MavType, version, MavFirmwareVersionType, Format}
+                        .Where(a => !String.IsNullOrWhiteSpace(a)));
+                }
+            }
         }
 
         public class ManifestRoot
@@ -105,7 +131,10 @@ namespace MissionPlanner.ArduPilot
             lock (getListlock)
             {
                 if (force == false && Manifest != null)
+                {
+                    EnsureWwkjManifestLoaded();
                     return;
+                }
 
                 try
                 {
@@ -125,16 +154,98 @@ namespace MissionPlanner.ArduPilot
                     var manifest = new StreamReader(msdest).ReadToEnd();
 
                     Manifest = JsonConvert.DeserializeObject<ManifestRoot>(manifest);
+                    AppendedManifestUrls.Clear();
 
                     log.Info(Manifest.Firmware?.Length);
 
                     APFirmware.GetListAppend("https://raw.githubusercontent.com/CubePilot/periph-manifest/main/manifest.json");
+                    EnsureWwkjManifestLoaded();
                 }
                 catch (Exception ex)
                 {
                     log.Error(ex);
+                    EnsureWwkjManifestLoaded();
                 }
             }
+        }
+
+        private static IEnumerable<string> GetExtraManifestUrls()
+        {
+            var overrideUrl = Environment.GetEnvironmentVariable(WwkjArduPilotManifestEnvironmentVariable);
+            if (!String.IsNullOrWhiteSpace(overrideUrl))
+                yield return overrideUrl;
+
+            yield return WwkjArduPilotManifestUrl;
+        }
+
+        private static void EnsureWwkjManifestLoaded()
+        {
+            foreach (var extraManifestUrl in GetExtraManifestUrls())
+                APFirmware.GetListAppend(extraManifestUrl);
+
+            AddWwkjWfg100FallbackIfMissing();
+        }
+
+        private static void AddWwkjWfg100FallbackIfMissing()
+        {
+            if (Manifest == null)
+                Manifest = new ManifestRoot {FormatVersion = new Version(1, 0, 0), Firmware = new FirmwareInfo[0]};
+
+            if (Manifest.Firmware?.Any(IsWwkjWfg100Firmware) == true)
+                return;
+
+            var firmware = new FirmwareInfo
+            {
+                Platform = WwkjWfg100Platform,
+                BrandName = "WWKJ WFG100",
+                BoardId = WwkjWfg100BoardId,
+                MavType = MAV_TYPE.Copter.ToString(),
+                MavAutopilot = "ARDUPILOTMEGA",
+                VehicleType = "Copter",
+                Format = "apj",
+                MavFirmwareVersionType = RELEASE_TYPES.OFFICIAL.ToString(),
+                MavFirmwareVersion = new Version(4, 6, 3),
+                MavFirmwareVersionStr = "4.6.3",
+                MavFirmwareVersionMajor = 4,
+                MavFirmwareVersionMinor = 6,
+                MavFirmwareVersionPatch = 3,
+                Latest = 1,
+                FirmwareName = "ArduCopter",
+                GitSha = "dbd7f704c5f9",
+                Usbid = new[] {"0x1209/0x5740", "0x1209/0x5741"},
+                BootloaderStr = new[] {WwkjWfg100Platform, WwkjWfg100Platform + "-BL"},
+                Url = new Uri(WwkjWfg100FirmwareUrl)
+            };
+
+            Manifest.Firmware = (Manifest.Firmware ?? new FirmwareInfo[0]).Concat(new[] {firmware}).ToArray();
+            log.Info("Added WWKJ WFG100 fallback firmware entry");
+        }
+
+        public static List<FirmwareInfo> GetWwkjWfg100Firmware(RELEASE_TYPES? reltype = null)
+        {
+            GetList();
+
+            var ans = (Manifest?.Firmware ?? new FirmwareInfo[0]).Where(IsWwkjWfg100Firmware);
+
+            if (reltype.HasValue)
+                ans = ans.Where(a => a.MavFirmwareVersionType == reltype.Value.ToString());
+
+            return ans.OrderByDescending(a => a.MavFirmwareVersion)
+                .ThenByDescending(a => a.Latest)
+                .ThenBy(a => a.Format)
+                .ToList();
+        }
+
+        public static bool IsWwkjWfg100Firmware(FirmwareInfo firmware)
+        {
+            if (firmware == null)
+                return false;
+
+            return String.Equals(firmware.Platform, WwkjWfg100Platform, StringComparison.OrdinalIgnoreCase) ||
+                   firmware.BoardId == WwkjWfg100BoardId ||
+                   firmware.BootloaderStr.Any(a =>
+                       String.Equals(a, WwkjWfg100Platform, StringComparison.OrdinalIgnoreCase) ||
+                       String.Equals(a, WwkjWfg100Platform + "-BL", StringComparison.OrdinalIgnoreCase));
         }
 
         public static void GetListAppend(string url, bool force = false)
@@ -143,6 +254,9 @@ namespace MissionPlanner.ArduPilot
             {
                 try
                 {
+                    if (!force && AppendedManifestUrls.Contains(url))
+                        return;
+
                     log.Info(url);
 
                     var client = new HttpClient();
@@ -167,10 +281,21 @@ namespace MissionPlanner.ArduPilot
                     var manifest = new StreamReader(msdest).ReadToEnd();
 
                     var Manifest2 = JsonConvert.DeserializeObject<ManifestRoot>(manifest);
+                    if (Manifest2?.Firmware == null)
+                        return;
+
+                    if (Manifest?.Firmware == null)
+                    {
+                        Manifest = Manifest2;
+                        AppendedManifestUrls.Add(url);
+                        log.Info(Manifest.Firmware?.Length);
+                        return;
+                    }
 
                     var list = Manifest.Firmware.ToList();
                     list.AddRange(Manifest2.Firmware);
-                    Manifest.Firmware = list.ToArray();
+                    Manifest.Firmware = list.GroupBy(FirmwareKey).Select(a => a.Last()).ToArray();
+                    AppendedManifestUrls.Add(url);
 
                     log.Info(Manifest.Firmware?.Length);
                 }
@@ -179,6 +304,19 @@ namespace MissionPlanner.ArduPilot
                     log.Error(ex);
                 }
             }
+        }
+
+        private static string FirmwareKey(FirmwareInfo firmware)
+        {
+            return String.Join("|", new[]
+            {
+                firmware.Platform,
+                firmware.BoardId.ToString(),
+                firmware.MavType,
+                firmware.MavFirmwareVersionType,
+                firmware.Format,
+                firmware.Url?.AbsoluteUri
+            });
         }
 
         public static ManifestRoot Manifest { get; set; }

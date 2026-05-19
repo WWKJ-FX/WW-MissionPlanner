@@ -7,6 +7,7 @@ using MissionPlanner.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -24,10 +25,12 @@ namespace MissionPlanner.GCSViews.ConfigurationView
         APFirmware.RELEASE_TYPES REL_Type = APFirmware.RELEASE_TYPES.OFFICIAL;
         private string detectedport { get; set; } = "";
         private long? detectedboardid;
+        private Label lbl_wwkjwfg100;
 
         public ConfigFirmwareManifest()
         {
             InitializeComponent();
+            AddWwkjWfg100Shortcut();
 
             pictureAntennaTracker.Tag = APFirmware.MAV_TYPE.ANTENNA_TRACKER;
             pictureBoxHeli.Tag = APFirmware.MAV_TYPE.HELICOPTER;
@@ -59,6 +62,8 @@ namespace MissionPlanner.GCSViews.ConfigurationView
             // Disable "All Options" and "Beta Firmwares"
             lbl_alloptions.Enabled = false;
             lbl_devfw.Enabled = false;
+            if (lbl_wwkjwfg100 != null)
+                lbl_wwkjwfg100.Enabled = false;
 
             flashdone = false;
 
@@ -118,7 +123,27 @@ namespace MissionPlanner.GCSViews.ConfigurationView
                // (only needs to be done once, but easier to do here)
                lbl_alloptions.Enabled = true;
                lbl_devfw.Enabled = true;
+               if (lbl_wwkjwfg100 != null)
+                   lbl_wwkjwfg100.Enabled = true;
            });
+        }
+
+        private void AddWwkjWfg100Shortcut()
+        {
+            lbl_wwkjwfg100 = new Label
+            {
+                AutoSize = true,
+                Cursor = Cursors.Hand,
+                ImeMode = ImeMode.NoControl,
+                Location = new Point(Math.Max(0, lbl_alloptions.Left - 105), lbl_alloptions.Top),
+                Name = "lbl_wwkjwfg100",
+                Size = new Size(90, 13),
+                TabIndex = 57,
+                Text = "WWKJ WFG100"
+            };
+            lbl_wwkjwfg100.Click += Lbl_wwkjwfg100_Click;
+            Controls.Add(lbl_wwkjwfg100);
+            lbl_wwkjwfg100.BringToFront();
         }
 
         public void Deactivate()
@@ -190,7 +215,8 @@ namespace MissionPlanner.GCSViews.ConfigurationView
             }
         }
 
-        private void LookForPort(APFirmware.MAV_TYPE mavtype, bool alloptions = false)
+        private void LookForPort(APFirmware.MAV_TYPE mavtype, bool alloptions = false,
+            Func<IEnumerable<APFirmware.FirmwareInfo>, List<APFirmware.FirmwareInfo>> firmwareFilter = null)
         {
             var ports = Win32DeviceMgmt.GetAllCOMPorts();
             ports.AddRange(Linux.GetAllCOMPorts());
@@ -231,12 +257,16 @@ namespace MissionPlanner.GCSViews.ConfigurationView
                     var baseurl = "";
 
                     // get the options for this device
-                    var fwitems = APFirmware.Manifest.Firmware.Where(a =>
+                    var manifestFirmware = APFirmware.Manifest?.Firmware ?? new APFirmware.FirmwareInfo[0];
+                    var fwitems = manifestFirmware.Where(a =>
                         devids.Any(devidlocal => devidlocal == a.BoardId) && a.MavType == mavtype.ToString() &&
                         a.MavFirmwareVersionType == REL_Type.ToString()).ToList();
 
                     if (alloptions)
-                        fwitems = APFirmware.Manifest.Firmware.ToList();
+                        fwitems = manifestFirmware.ToList();
+
+                    if (firmwareFilter != null)
+                        fwitems = firmwareFilter(manifestFirmware);
 
                     if (fwitems?.Count == 1)
                     {
@@ -410,6 +440,43 @@ namespace MissionPlanner.GCSViews.ConfigurationView
         private string custom_fw_dir = Settings.Instance["FirmwareFileDirectory"] ?? "";
         private bool flashdone = false;
 
+        private static bool IsWwkjWfg100FirstFlashHex(string fileName)
+        {
+            var name = Path.GetFileName(fileName);
+            return name.IndexOf("WFG100", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("with_bl", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void StartDfuFlash(string fileName, int binMemOffset = 0)
+        {
+            flashdone = true;
+            DFU.Progress = fw_Progress1;
+            fw_Progress1(0, "Starting DFU flash...");
+
+            Task.Run(() =>
+            {
+                var success = DFU.Flash(fileName, binMemOffset);
+
+                this.BeginInvokeIfRequired(() =>
+                {
+                    if (success)
+                    {
+                        fw_Progress1(100, "DFU flash complete. Replug the board if it does not reconnect automatically.");
+                    }
+                    else
+                    {
+                        var error = String.IsNullOrWhiteSpace(DFU.LastError)
+                            ? "Unknown DFU error."
+                            : DFU.LastError;
+                        fw_Progress1(-1, "DFU flash failed: " + error.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault());
+                        CustomMessageBox.Show(
+                            "DFU flash failed.\n\n" + error,
+                            Strings.ERROR);
+                    }
+                });
+            });
+        }
+
         private void Lbl_Custom_firmware_label_Click(object sender, EventArgs e)
         {
             using (var fd = new OpenFileDialog
@@ -432,24 +499,27 @@ namespace MissionPlanner.GCSViews.ConfigurationView
                     {
                         if (fd.FileName.ToLower().EndsWith(".dfu"))
                         {
-                            DFU.Progress = fw_Progress1;
-                            DFU.Flash(fd.FileName);
+                            StartDfuFlash(fd.FileName);
                             return;
                         }
                         else if (fd.FileName.ToLower().EndsWith(".hex"))
                         {
-                            DFU.Progress = fw_Progress1;
-                            if (CustomMessageBox.Show("Do you want to upload this via DFU?", "", CustomMessageBox.MessageBoxButtons.OKCancel) == CustomMessageBox.DialogResult.OK)
+                            var prompt = IsWwkjWfg100FirstFlashHex(fd.FileName)
+                                ? "WFG100 ArduPilot first flash must use STM32 DFU mode.\n\nHold BOOT, plug in USB, confirm Windows shows STM32 BOOTLOADER / DFU (0483:DF11), then continue."
+                                : "Do you want to upload this via DFU?";
+
+                            if (CustomMessageBox.Show(prompt, "DFU", CustomMessageBox.MessageBoxButtons.OKCancel) == CustomMessageBox.DialogResult.OK)
                             {
-                                DFU.Flash(fd.FileName);
+                                StartDfuFlash(fd.FileName);
                                 return;
                             }
+
+                            return;
                         }
                         else if(fd.FileName.ToLower().EndsWith(".bin"))
                         {
-                            DFU.Progress = fw_Progress1;
                             if (CustomMessageBox.Show("Flashing image to 0x08000000", "", CustomMessageBox.MessageBoxButtons.OKCancel) == CustomMessageBox.DialogResult.OK)
-                                DFU.Flash(fd.FileName, 0x08000000);
+                                StartDfuFlash(fd.FileName, 0x08000000);
                             return;
                         }
                         else if (fd.FileName.ToLower().EndsWith(".px4") || fd.FileName.ToLower().EndsWith(".apj"))
@@ -564,6 +634,29 @@ namespace MissionPlanner.GCSViews.ConfigurationView
         private void lbl_alloptions_Click(object sender, EventArgs e)
         {
             LookForPort(APFirmware.MAV_TYPE.Copter, true);
+        }
+
+        private void Lbl_wwkjwfg100_Click(object sender, EventArgs e)
+        {
+            LookForPort(APFirmware.MAV_TYPE.Copter, true, firmware =>
+            {
+                var fwitems = firmware.Where(APFirmware.IsWwkjWfg100Firmware)
+                    .Where(a => a.MavFirmwareVersionType == REL_Type.ToString())
+                    .OrderByDescending(a => a.MavFirmwareVersion)
+                    .ThenByDescending(a => a.Latest)
+                    .ThenBy(a => a.Format)
+                    .ToList();
+
+                if (fwitems.Count == 0 && REL_Type != APFirmware.RELEASE_TYPES.OFFICIAL)
+                    fwitems = firmware.Where(APFirmware.IsWwkjWfg100Firmware)
+                        .Where(a => a.MavFirmwareVersionType == APFirmware.RELEASE_TYPES.OFFICIAL.ToString())
+                        .OrderByDescending(a => a.MavFirmwareVersion)
+                        .ThenByDescending(a => a.Latest)
+                        .ThenBy(a => a.Format)
+                        .ToList();
+
+                return fwitems;
+            });
         }
     }
 }
