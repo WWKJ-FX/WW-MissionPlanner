@@ -185,6 +185,7 @@ namespace MissionPlanner.test
         private bool IsWwkjValue(string value)
         {
             return value.IndexOf("WFG100", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   value.IndexOf("WFG120", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    value.IndexOf("WWKJ", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 

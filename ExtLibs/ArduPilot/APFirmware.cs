@@ -18,13 +18,17 @@ namespace MissionPlanner.ArduPilot
         private static readonly ILog log =
             LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
-        private const string WwkjArduPilotManifestUrl =
+        private const string WwkjWfg100ArduPilotManifestUrl =
             "https://wwkj-fx.github.io/wfg100-firmware-index/ap/manifest.json.gz";
+        private const string WwkjWfg120ArduPilotManifestUrl =
+            "https://wwkj-fx.github.io/wfg120-firmware-index/ap/manifest.json.gz";
         private const string WwkjArduPilotManifestEnvironmentVariable = "WWKJ_ARDUPILOT_MANIFEST_URL";
         private const string WwkjWfg100Platform = "WFG100";
         private const string WwkjWfg100FirmwareUrl =
             "https://wwkj-fx.github.io/wfg100-firmware-index/firmware/ArduCopter-WFG100-4.6.3.apj";
         private const long WwkjWfg100BoardId = 2047;
+        private const string WwkjWfg120Platform = "WFG120";
+        private const long WwkjWfg120BoardId = 253;
         private static readonly HashSet<string> AppendedManifestUrls =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -175,7 +179,8 @@ namespace MissionPlanner.ArduPilot
             if (!String.IsNullOrWhiteSpace(overrideUrl))
                 yield return overrideUrl;
 
-            yield return WwkjArduPilotManifestUrl;
+            yield return WwkjWfg100ArduPilotManifestUrl;
+            yield return WwkjWfg120ArduPilotManifestUrl;
         }
 
         private static void EnsureWwkjManifestLoaded()
@@ -184,24 +189,64 @@ namespace MissionPlanner.ArduPilot
                 APFirmware.GetListAppend(extraManifestUrl);
 
             AddWwkjWfg100FallbackIfMissing();
+            AddWwkjWfg120FallbackIfMissing();
         }
 
         private static void AddWwkjWfg100FallbackIfMissing()
         {
-            if (Manifest == null)
-                Manifest = new ManifestRoot {FormatVersion = new Version(1, 0, 0), Firmware = new FirmwareInfo[0]};
+            EnsureManifestInitialized();
 
             if (Manifest.Firmware?.Any(IsWwkjWfg100Firmware) == true)
                 return;
 
-            var firmware = new FirmwareInfo
+            AddWwkjFallbackFirmware(new[]
             {
-                Platform = WwkjWfg100Platform,
-                BrandName = "WWKJ WFG100",
-                BoardId = WwkjWfg100BoardId,
-                MavType = MAV_TYPE.Copter.ToString(),
+                CreateWwkjFallbackFirmware(WwkjWfg100Platform, "WWKJ WFG100", WwkjWfg100BoardId,
+                    MAV_TYPE.Copter.ToString(), "Copter", "ArduCopter", "dbd7f704c5f9",
+                    new[] {"0x1209/0x5740", "0x1209/0x5741"}, WwkjWfg100FirmwareUrl)
+            });
+            log.Info("Added WWKJ WFG100 fallback firmware entry");
+        }
+
+        private static void AddWwkjWfg120FallbackIfMissing()
+        {
+            EnsureManifestInitialized();
+
+            if (Manifest.Firmware?.Any(IsWwkjWfg120Firmware) == true)
+                return;
+
+            const string baseUrl = "https://wwkj-fx.github.io/wfg120-firmware-index/firmware/";
+            var usbids = new[] {"0x1209/0x5741"};
+
+            AddWwkjFallbackFirmware(new[]
+            {
+                CreateWwkjFallbackFirmware(WwkjWfg120Platform, "WWKJ WFG120", WwkjWfg120BoardId,
+                    MAV_TYPE.Copter.ToString(), "Copter", "ArduCopter", "b370e05a", usbids,
+                    baseUrl + "WFG120-Copter-4.6.3-V4.apj"),
+                CreateWwkjFallbackFirmware(WwkjWfg120Platform, "WWKJ WFG120", WwkjWfg120BoardId,
+                    MAV_TYPE.FIXED_WING.ToString(), "Plane", "ArduPlane", "b370e05a", usbids,
+                    baseUrl + "WFG120-Plane-4.6.3-V4.apj"),
+                CreateWwkjFallbackFirmware(WwkjWfg120Platform, "WWKJ WFG120", WwkjWfg120BoardId,
+                    MAV_TYPE.GROUND_ROVER.ToString(), "Rover", "ArduRover", "b370e05a", usbids,
+                    baseUrl + "WFG120-Rover-4.6.3-V4.apj"),
+                CreateWwkjFallbackFirmware(WwkjWfg120Platform, "WWKJ WFG120", WwkjWfg120BoardId,
+                    MAV_TYPE.ANTENNA_TRACKER.ToString(), "AntennaTracker", "AntennaTracker", "b370e05a", usbids,
+                    baseUrl + "WFG120-Tracker-4.6.3-V4.apj")
+            });
+            log.Info("Added WWKJ WFG120 fallback firmware entries");
+        }
+
+        private static FirmwareInfo CreateWwkjFallbackFirmware(string platform, string brandName, long boardId,
+            string mavType, string vehicleType, string firmwareName, string gitSha, string[] usbids, string url)
+        {
+            return new FirmwareInfo
+            {
+                Platform = platform,
+                BrandName = brandName,
+                BoardId = boardId,
+                MavType = mavType,
                 MavAutopilot = "ARDUPILOTMEGA",
-                VehicleType = "Copter",
+                VehicleType = vehicleType,
                 Format = "apj",
                 MavFirmwareVersionType = RELEASE_TYPES.OFFICIAL.ToString(),
                 MavFirmwareVersion = new Version(4, 6, 3),
@@ -210,15 +255,25 @@ namespace MissionPlanner.ArduPilot
                 MavFirmwareVersionMinor = 6,
                 MavFirmwareVersionPatch = 3,
                 Latest = 1,
-                FirmwareName = "ArduCopter",
-                GitSha = "dbd7f704c5f9",
-                Usbid = new[] {"0x1209/0x5740", "0x1209/0x5741"},
-                BootloaderStr = new[] {WwkjWfg100Platform, WwkjWfg100Platform + "-BL"},
-                Url = new Uri(WwkjWfg100FirmwareUrl)
+                FirmwareName = firmwareName,
+                GitSha = gitSha,
+                Usbid = usbids,
+                BootloaderStr = new[] {platform, platform + "-BL"},
+                Url = new Uri(url)
             };
+        }
 
-            Manifest.Firmware = (Manifest.Firmware ?? new FirmwareInfo[0]).Concat(new[] {firmware}).ToArray();
-            log.Info("Added WWKJ WFG100 fallback firmware entry");
+        private static void AddWwkjFallbackFirmware(IEnumerable<FirmwareInfo> firmware)
+        {
+            EnsureManifestInitialized();
+
+            Manifest.Firmware = (Manifest.Firmware ?? new FirmwareInfo[0]).Concat(firmware).ToArray();
+        }
+
+        private static void EnsureManifestInitialized()
+        {
+            if (Manifest == null)
+                Manifest = new ManifestRoot {FormatVersion = new Version(1, 0, 0), Firmware = new FirmwareInfo[0]};
         }
 
         public static List<FirmwareInfo> GetWwkjWfg100Firmware(RELEASE_TYPES? reltype = null)
@@ -238,14 +293,40 @@ namespace MissionPlanner.ArduPilot
 
         public static bool IsWwkjWfg100Firmware(FirmwareInfo firmware)
         {
+            return IsWwkjFirmware(firmware, WwkjWfg100Platform, WwkjWfg100BoardId);
+        }
+
+        public static List<FirmwareInfo> GetWwkjWfg120Firmware(RELEASE_TYPES? reltype = null)
+        {
+            GetList();
+
+            var ans = (Manifest?.Firmware ?? new FirmwareInfo[0]).Where(IsWwkjWfg120Firmware);
+
+            if (reltype.HasValue)
+                ans = ans.Where(a => a.MavFirmwareVersionType == reltype.Value.ToString());
+
+            return ans.OrderByDescending(a => a.MavFirmwareVersion)
+                .ThenByDescending(a => a.Latest)
+                .ThenBy(a => a.MavType)
+                .ThenBy(a => a.Format)
+                .ToList();
+        }
+
+        public static bool IsWwkjWfg120Firmware(FirmwareInfo firmware)
+        {
+            return IsWwkjFirmware(firmware, WwkjWfg120Platform, WwkjWfg120BoardId);
+        }
+
+        private static bool IsWwkjFirmware(FirmwareInfo firmware, string platform, long boardId)
+        {
             if (firmware == null)
                 return false;
 
-            return String.Equals(firmware.Platform, WwkjWfg100Platform, StringComparison.OrdinalIgnoreCase) ||
-                   firmware.BoardId == WwkjWfg100BoardId ||
-                   firmware.BootloaderStr.Any(a =>
-                       String.Equals(a, WwkjWfg100Platform, StringComparison.OrdinalIgnoreCase) ||
-                       String.Equals(a, WwkjWfg100Platform + "-BL", StringComparison.OrdinalIgnoreCase));
+            return String.Equals(firmware.Platform, platform, StringComparison.OrdinalIgnoreCase) ||
+                   firmware.BoardId == boardId ||
+                   (firmware.BootloaderStr ?? new string[0]).Any(a =>
+                       String.Equals(a, platform, StringComparison.OrdinalIgnoreCase) ||
+                       String.Equals(a, platform + "-BL", StringComparison.OrdinalIgnoreCase));
         }
 
         public static void GetListAppend(string url, bool force = false)
